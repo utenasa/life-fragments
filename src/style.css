@@ -21,3 +21,9 @@ summary{min-height:44px;padding:11px 0;overflow-wrap:anywhere}summary small{marg
 [data-tab="设置"] .target>button{margin-top:6px}
 [data-tab="设置"] textarea{width:100%}
 #opened-chain{scroll-margin-top:12px}
+.task-list{display:grid;gap:7px;margin-top:10px}.task-row{display:flex;gap:12px;justify-content:space-between;align-items:center;text-align:left;width:100%}.task-row small{flex-shrink:0;max-width:48%;text-align:right}
+.field{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0}.field textarea{width:100%}.task-heading{margin-top:16px}.task-heading h1{margin-bottom:0}
+.stage-timing{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}.week-control{margin-bottom:10px}.week-control span{text-align:center;flex:1;font-variant-numeric:tabular-nums}
+.today-estimate{margin:18px 0}.today-estimate strong{color:var(--text)}.daily{padding-inline:12px}.daily>.panel{margin:6px 0 12px}.daily>button{margin-bottom:6px}.done{min-height:44px}
+.quiet{background:transparent}.limit-filter{margin-top:12px}.limit-filter summary{color:var(--muted)}.stage .field{justify-content:flex-start}.task-heading,[id="opened-chain"]{scroll-margin-top:80px}
+@media(max-width:360px){.week-control{gap:5px}.week-control button{padding-inline:6px}}

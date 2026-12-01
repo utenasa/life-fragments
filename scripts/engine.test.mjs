@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {baselines,rows} from '../src/catalog-data.ts'
-import {bins,catalog,weekly} from '../src/catalog.ts'
-import {action,activeIndex,begin,configureBed,drawOptional,estimate,fresh,isCritical,open,occupied,recommend,schedule,timing,weeklyCount} from '../src/engine.ts'
+import {bins,catalog,customTemplate,weekly} from '../src/catalog.ts'
+import {action,activeIndex,begin,beginExtra,chainDuration,chainTimerAllocations,configureBed,dailyCompleted,drawOptional,durationInfo,durationKey,fresh,isCritical,open,occupied,previewChain,recommend,reportUrgent,schedule,setRoomActive,timing,undoDaily,weekPreview,weeklyCount} from '../src/engine.ts'
+import {finishTimer,recordTimer,startTimer} from '../src/timer.ts'
 import {parseBackup} from '../src/backup.ts'
 import {fresh as legacyFresh} from '../src/model.ts'
 
@@ -109,57 +110,190 @@ test('robot coverage persists across runs, and reset only credits matching scope
   const s=schedule(fresh(monday),monday)
   const robot=chain(s,'F01'),reset=chain(s,'RESET')
   robot.batch=['玄关']
+  assert.equal(chainDuration(s,robot),66)
+  assert.equal(chainDuration(s,robot,true),66)
   for(let i=0;i<robot.steps.length;i++)action(s,robot.id,i,'complete',monday,30)
   assert.deepEqual(robot.covered,['玄关'])
+  assert.equal(chainDuration(s,robot),66)
+  assert.equal(chainDuration(s,robot,true),33)
   assert.equal(weeklyCount(s,'F01','2026-06-08'),0)
   assert.equal(activeIndex(reset),0)
   finish(s,robot,monday)
   assert.equal(weeklyCount(s,'F01','2026-06-08'),1)
 })
-test('prediction, samples isolated by workload, no-timer and pause/cross-night timing',()=>{
+test('room settings update future robot coverage and leave started rounds intact',()=>{
+  const s=schedule(fresh(monday),monday)
+  const previous=chain(s,'F01')
+  setRoomActive(s,'玄关',false)
+  schedule(s,monday)
+  const next=chain(s,'F01')
+  assert.notEqual(next.id,previous.id)
+  assert.equal(next.target.includes('玄关'),false)
+  action(s,next.id,0,'start',monday)
+  setRoomActive(s,'玄关',true)
+  schedule(s,monday)
+  assert.equal(chain(s,'F01').id,next.id)
+  assert.equal(next.target.includes('玄关'),false)
+})
+test('manual timing changes a baseline only when saved and replaces earlier measurements',()=>{
   const s=schedule(fresh(monday),monday), mirror=chain(s,'W04')
-  const total=()=>mirror.steps.reduce((sum,_,i)=>sum+estimate(s,mirror,i).typical,0)
-  mirror.workload=1
+  const total=()=>chainDuration(s,mirror)
   assert.equal(total(),10)
-  mirror.workload=2
+  const start=(at)=>startTimer(s,{chainId:mirror.id,stepId:'chain',durationKey:'chain:W04',title:mirror.template.name,allocations:chainTimerAllocations(s,mirror)},at)
+  const finishMeasurement=(minutes,save,at)=>{
+    const id=s.timer.id
+    finishTimer(s,id,at)
+    recordTimer(s,id,minutes,save,at)
+  }
+  start(monday)
+  finishMeasurement(18,true,monday+18*minute)
   assert.equal(total(),18)
-  mirror.workload=1
+  assert.equal(chainDuration(s,previewChain(s,template('W04'))),18)
+  assert.equal(durationInfo(s,mirror,0).source,'实测基准')
+  start(monday+20*minute)
+  finishMeasurement(25,false,monday+45*minute)
+  assert.equal(total(),18)
+  start(monday+46*minute)
+  finishMeasurement(12,true,monday+58*minute)
+  assert.equal(total(),12)
+  finish(s,mirror,monday+59*minute)
+  assert.equal(total(),12)
+  assert.equal(chainDuration(s,mirror,true),0)
+  assert.equal(s.timerRecords.length,3)
+})
+test('old elapsed timing remains available as history without changing new estimates',()=>{
+  const s=schedule(fresh(monday),monday), mirror=chain(s,'W04')
+  mirror.workload=3
   action(s,mirror.id,0,'start',monday)
   action(s,mirror.id,0,'pause',monday+minute)
   action(s,mirror.id,0,'start',monday+20*minute)
   action(s,mirror.id,0,'complete',monday+21*minute)
   assert.equal(s.samples[0].minutes,2)
-  assert.ok(total()<10)
-  mirror.workload=2
-  assert.equal(total(),18)
-  action(s,mirror.id,1,'start',monday+22*minute)
-  action(s,mirror.id,1,'complete',monday+day)
-  assert.equal(mirror.steps[1].review,true)
-  assert.equal(s.samples.length,1)
-  timing(s,mirror,1,6,monday+day)
-  assert.equal(s.samples.length,2)
-  action(s,mirror.id,2,'complete',monday+day)
-  assert.equal(s.samples.length,2)
+  assert.equal(chainDuration(s,mirror),10)
+  timing(s,mirror,0,6,monday+22*minute)
+  assert.equal(s.samples[0].minutes,6)
+  assert.equal(chainDuration(s,mirror),10)
 })
-test('pause and optional skip preserve active step; no need does not count; low budget keeps core targets',()=>{
+test('shared step keys reuse confirmed data and distinct air-dry steps stay separate',()=>{
   const s=schedule(fresh(monday),monday)
-  s.settings.budget=1
-  s.settings.energy=0
-  drawOptional(s,monday,()=>0)
+  const laundry=chain(s,'L01'), linens=chain(s,'L02')
+  delete laundry.template.steps[2].durationKey
+  assert.equal(durationKey(laundry,2),durationKey(linens,5))
+  s.durations[durationKey(laundry,2)]=9
+  assert.equal(durationInfo(s,linens,5).minutes,9)
+  assert.equal(durationInfo(s,laundry,3).minutes,0)
+  assert.deepEqual(chainTimerAllocations(s,laundry),[])
+  assert.equal(durationKey(laundry,4),durationKey(linens,7))
+  laundry.air=true
+  assert.notEqual(durationKey(laundry,4),durationKey(linens,7))
+  assert.equal(durationInfo(s,laundry,4).minutes,5)
+  const robot=chain(s,'F01'), reset=chain(s,'RESET')
+  assert.notEqual(durationKey(robot,1),durationKey(reset,2))
+  robot.batch=[reset.scope]
+  assert.equal(durationKey(robot,1),durationKey(reset,2))
+  s.durations[durationKey(reset,2)]=8
+  assert.equal(durationInfo(s,robot,1).minutes,8)
+})
+test('room optional draws stay scoped and temporary limits do not affect core schedules',()=>{
+  const s=schedule(fresh(monday),monday)
+  drawOptional(s,monday,()=>0,{limit:1})
   assert.equal(s.plan.pick,undefined)
   assert.ok(recommend(s,s.chains.filter(c=>c.template.category==='weekly')))
-  assert.equal(s.settings.frequency.L01,undefined)
-  s.settings.budget=0
-  s.settings.energy=2
-  drawOptional(s,monday,()=>0)
-  const c=s.chains.find(x=>x.id===s.plan.pick)
+  const c=drawOptional(s,monday,()=>0)
+  assert.ok(c)
+  assert.equal(s.plan.pick,c.id)
   action(s,c.id,0,'start',monday)
   action(s,c.id,0,'pause',monday+minute)
   action(s,c.id,0,'skip',monday+minute)
   assert.equal(c.steps[0].status,'paused')
   assert.equal(s.plan.pick,undefined)
+  const next=drawOptional(s,monday+minute,()=>0)
+  assert.notEqual(next?.template.id,c.template.id)
+  const room=drawOptional(s,monday+minute,()=>0,{room:'玄关'})
+  assert.equal(room?.scope,'玄关')
+  assert.equal(s.plan.pick,next?.id)
   action(s,c.id,0,'none',monday+minute)
   assert.equal(s.events.some(e=>e.id===c.id),false)
+})
+test('not-needed stays recorded and suppresses automatic recreation for the applicable cycle',()=>{
+  const s=schedule(fresh(monday),monday)
+  for(const id of ['D05','K04','W04','W06']){
+    reportUrgent(s,template(id),monday)
+    schedule(s,monday)
+    const c=chain(s,id)
+    action(s,c.id,0,'none',monday)
+    schedule(s,monday)
+    assert.ok(c.skipped)
+    assert.equal(c.skippedAt,monday)
+    assert.equal(s.urgent.includes(id),false)
+    assert.equal(s.events.some(e=>e.id===c.id),false)
+    assert.equal(chain(s,id),undefined)
+  }
+  schedule(s,monday+6*day)
+  assert.equal(chain(s,'W04'),undefined)
+  schedule(s,monday+7*day)
+  assert.ok(chain(s,'W04'))
+  assert.equal(chain(s,'W06'),undefined)
+  schedule(s,monday+14*day)
+  assert.ok(chain(s,'W06'))
+})
+test('undoing a daily skip clears suppression and preserves independently saved timing',()=>{
+  const s=schedule(fresh(monday),monday)
+  const rubbish=chain(s,'D04')
+  const key=durationKey(rubbish,0)
+  s.durations[key]=2
+  action(s,rubbish.id,0,'none',monday)
+  assert.equal(chain(s,'D04'),undefined)
+  undoDaily(s,rubbish.id,monday)
+  schedule(s,monday)
+  assert.equal(chain(s,'D04').id,rubbish.id)
+  assert.equal(rubbish.skippedAt,undefined)
+  assert.equal(s.durations[key],2)
+})
+test('daily timer and task survive midnight and do not create a second default completion',()=>{
+  const s=schedule(fresh(monday),monday)
+  const litter=chain(s,'D01')
+  startTimer(s,{chainId:litter.id,stepId:'0',durationKey:durationKey(litter,0),title:litter.template.name},monday)
+  schedule(s,monday+day)
+  assert.equal(chain(s,'D01').id,litter.id)
+  assert.equal(s.timer.status,'running')
+  finish(s,litter,monday+day)
+  schedule(s,monday+day)
+  assert.equal(chain(s,'D01'),undefined)
+  assert.equal(s.events.filter(event=>event.template==='D01').length,1)
+})
+test('an extra daily completion records an actual event but never increases the default count',()=>{
+  const s=schedule(fresh(monday),monday)
+  const litter=template('D01')
+  assert.throws(()=>beginExtra(s,litter,monday),/先完成/)
+  finish(s,chain(s,'D01'))
+  assert.equal(dailyCompleted(s,'D01','2026-06-08'),true)
+  assert.throws(()=>begin(s,litter,monday),/今天已经完成/)
+  const extra=reportUrgent(s,litter,monday)
+  assert.equal(extra.extra,true)
+  assert.equal(beginExtra(s,litter,monday).id,extra.id)
+  finish(s,extra)
+  assert.equal(s.events.filter(e=>e.template==='D01').length,2)
+  assert.equal(weeklyCount(s,'D01','2026-06-08'),1)
+  assert.equal(s.events.find(e=>e.id===extra.id).extra,true)
+  assert.throws(()=>beginExtra(s,litter,monday),/额外执行过一次/)
+})
+test('future plans are reference-only, distribute recurring work, and never create instances',()=>{
+  const s=schedule(fresh(monday),monday)
+  const before=structuredClone(s)
+  const preview=weekPreview(s,'2026-06-15')
+  assert.deepEqual(s,before)
+  assert.deepEqual(weekPreview(s,'2026-06-15'),preview)
+  for(const [id,times] of Object.entries(weekly)){
+    const matches=preview.filter(item=>item.template.id===id)
+    assert.equal(matches.length,times)
+    assert.equal(new Set(matches.map(item=>item.day)).size,times)
+  }
+  assert.ok(preview.every(item=>item.day>='2026-06-15'&&item.day<='2026-06-21'))
+})
+test('custom task Chinese punctuation does not discard later stages',()=>{
+  assert.deepEqual(customTemplate('custom-one','整理桌面','按需','收好桌面。\n擦拭桌面。').steps.map(step=>step.label),
+    ['收好桌面。','擦拭桌面。'])
 })
 test('backup round trip, invalid data rejection and legacy settings migration',()=>{
   const legacy=legacyFresh()

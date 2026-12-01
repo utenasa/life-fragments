@@ -1,0 +1,66 @@
+.timer-stage,
+.timer-actions,
+.timer-bar-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .45rem;
+}
+
+.timer-elapsed {
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.active-timer-bar {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 4;
+  width: min(690px, calc(100% - 16px));
+  margin-inline: auto;
+  padding: .35rem .5rem;
+  border: 1px solid var(--line, #d4dcd4);
+  border-radius: .75rem;
+  background: var(--paper, Canvas);
+}
+
+.timer-bar-line {
+  flex-wrap: nowrap;
+}
+
+.timer-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: .875rem;
+}
+
+.timer-popover {
+  position: absolute;
+  inset: calc(100% + .3rem) 0 auto;
+  max-height: 45vh;
+  overflow: auto;
+  padding: .75rem;
+  background: var(--paper, Canvas);
+  border: 1px solid var(--line, #d4dcd4);
+  border-radius: .75rem;
+  box-shadow: 0 5px 15px #17221722;
+}
+
+.timer-menu > summary {
+  padding-inline: .25rem;
+  white-space: nowrap;
+}
+
+.timer-review {
+  display: grid;
+  gap: .5rem;
+}
+
+.timer-review label {
+  display: grid;
+  gap: .35rem;
+}

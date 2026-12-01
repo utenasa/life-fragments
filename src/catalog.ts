@@ -15,7 +15,7 @@ export const weekly: Record<string, number> = {L01:2,F01:2,L02:1,W01:1,W02:1,W03
 export const rolling: Record<string, number> = {P01:15,W06:14,RESET:2}
 export type Machine = 'washer'|'dryer'|'air'|'robot'
 export type StepTemplate = {
-  id: string; label: string; depends: string[]; minutes: number; baseline?: number
+  id: string; label: string; depends: string[]; minutes: number; baseline?: number; durationKey?: string
   scalable: boolean; interruptible: boolean; safety: boolean; machine?: Machine; wait?: boolean
   energy: number; decision: number; operation?: string
 }
@@ -39,9 +39,18 @@ const durations: Record<string, Partial<Record<number, Machine>>> = {
   L05:{1:'washer',2:'washer',3:'dryer',4:'dryer'},
   P09:{1:'washer',2:'washer'},F01:{4:'robot',5:'robot'},
 }
+// Only operations with the same physical scope and method share a measurement.
+const sharedDurationKeys: Record<string,string> = {
+  'L01:2':'washer-start','L02:5':'washer-start','L05:1':'washer-start',
+  'L01:4':'dryer-transfer','L02:7':'dryer-transfer','L05:3':'dryer-transfer',
+  'RESET:2':'floor-reset','F01:1':'floor-reset',
+}
+export function stepDurationKey(templateId:string,stepId:string) {
+  return sharedDurationKeys[templateId+':'+stepId]??'step:'+templateId+':'+stepId
+}
 const area:Record<string,string> = {D:'全屋',L:'阳台',F:'全屋',C:'客厅',B:'主卧',W:'卫生间',E:'玄关',P:'阳台',K:'厨房',S:'杂物间',M:'全屋'}
-function template(id:string,name:string,frequency:string,instructions:string):TaskTemplate {
-  const labels = instructions.split('。')[0].split('→')
+function template(id:string,name:string,frequency:string,instructions:string,custom=false):TaskTemplate {
+  const labels = custom?instructions.split(/→|\r?\n/).map(label=>label.trim()).filter(Boolean):instructions.split('。')[0].split('→')
   const steps = labels.map((label,i):StepTemplate => {
     const group = groups[id]?.find(([start,end])=>i>=start&&i<end)
     const machine = durations[id]?.[i]
@@ -50,7 +59,7 @@ function template(id:string,name:string,frequency:string,instructions:string):Ta
     const minutes = wait || id==='D05' || id==='L02'&&i<2 ? 0 : group ? baselines[group[2]][1]/(group[1]-group[0]) : 5
     const safety = id==='P01'&&i>=2&&i<=4 || (id==='L01'&&i===4)||(id==='L02'&&i===7)||(id==='L05'&&i===3)
     const operation = id==='D01' ? 'litter' : id==='C01'&&i===0 ? 'surface-trash' : undefined
-    return {id:String(i),label,depends:i?[String(i-1)]:[],minutes,baseline,machine,wait,safety,operation,
+    return {id:String(i),label,depends:i?[String(i-1)]:[],minutes,baseline,machine,wait,safety,operation,durationKey:stepDurationKey(id,String(i)),
       scalable:(baseline===undefined||baseline>=7)&&!machine&&id!=='D05',interruptible:!machine&&!safety,
       energy:minutes>=12?2:minutes>=5?1:0,decision:/分类|选择|检查/.test(label)?1:0}
   })
@@ -63,6 +72,6 @@ export const catalog = rows.map(([id,name,frequency,instructions])=>template(id,
 export const reset = {...template('RESET','散落物品与衣物归位','每2天','收走垃圾→脏衣入篮→干衣和散落物品归位'),interval:2}
 reset.steps[2].operation='floor-reset'
 catalog.find(t=>t.id==='F01')!.steps[1].operation='floor-reset'
-export const customTemplate = template
-
-
+export function customTemplate(id:string,name:string,frequency:string,instructions:string) {
+  return template(id,name,frequency,instructions,true)
+}
