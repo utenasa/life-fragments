@@ -1,1 +1,23 @@
-{"name":"life-fragments","version":"1.0.0","type":"module","scripts":{"dev":"vite","build":"tsc --noEmit && vite build && node scripts/sw.mjs","preview":"vite preview","test":"node --experimental-strip-types --test scripts/*.test.mjs"},"dependencies":{"react":"^19.1.0","react-dom":"^19.1.0"},"devDependencies":{"typescript":"^5.8.3","vite":"^6.4.0","@types/react":"^19.1.0","@types/react-dom":"^19.1.0"}}
+{
+  "name": "life-fragments",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node scripts/sw.mjs",
+    "preview": "vite preview",
+    "test": "node --experimental-strip-types --test scripts/*.test.mjs",
+    "lint": "tsc --noEmit --noFallthroughCasesInSwitch --noUnusedLocals --noUnusedParameters",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "vite": "^6.4.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0"
+  }
+}
