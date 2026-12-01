@@ -1,17 +1,20 @@
 import {fresh,type State} from './model.ts'
 import {categories,features,areas} from './data.ts'
-const db=new Promise<IDBDatabase>((resolve,reject)=>{
+let connection:Promise<IDBDatabase>|undefined
+function database(){
+ return connection??=new Promise<IDBDatabase>((resolve,reject)=>{
  const request=indexedDB.open('life-fragments',1)
  request.onupgradeneeded=()=>request.result.createObjectStore('app')
  request.onsuccess=()=>resolve(request.result)
  request.onerror=()=>reject(request.error)
-})
+ })
+}
 export async function load():Promise<State>{
- const request=(await db).transaction('app').objectStore('app').get('state')
+ const request=(await database()).transaction('app').objectStore('app').get('state')
  return new Promise((resolve,reject)=>{request.onsuccess=()=>resolve(request.result??fresh());request.onerror=()=>reject(request.error)})
 }
 export async function change(update:(s:State)=>State):Promise<State>{
- const tx=(await db).transaction('app','readwrite')
+ const tx=(await database()).transaction('app','readwrite')
  const store=tx.objectStore('app')
  const request=store.get('state')
  let result:State
@@ -37,4 +40,27 @@ export function parseBackup(text:string):State{
  ![1,2,3].includes(s.count)||![0,1,2].includes(s.level)||!['auto','light','dark'].includes(s.theme)||![s.motion,s.remind,s.onboard].every(bool)||!s.today||!day(s.today.day)||(s.today.active!==null&&!item(s.today.active)))throw new Error('备份格式无效或版本不受支持')
  for(const items of [s.tasks,s.rooms,s.entries,s.reminders])if(new Set(items.map((x:{id:string})=>x.id)).size!==items.length)throw new Error('备份中存在重复记录')
  return s
+}
+
+import {fresh as freshApp,type AppState} from './engine.ts'
+export async function transact(update:(state:AppState)=>AppState,clearLegacy=false):Promise<AppState>{
+ const tx=(await database()).transaction('app','readwrite')
+ const store=tx.objectStore('app')
+ const prior=store.get('state')
+ const current=store.get('chains-v2')
+ let result:AppState
+ return new Promise((resolve,reject)=>{
+  current.onsuccess=()=>{
+   try {
+    result=update(current.result??freshApp(Date.now(),prior.result))
+    store.put(result,'chains-v2')
+    if(clearLegacy)store.delete('state')
+   } catch(error) {
+    reject(error)
+    tx.abort()
+   }
+  }
+  tx.oncomplete=()=>resolve(result)
+  tx.onabort=()=>reject(tx.error??new Error('保存中断'))
+ })
 }
