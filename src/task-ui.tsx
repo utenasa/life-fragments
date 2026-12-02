@@ -57,10 +57,10 @@ export function TaskDetail({s,t,chain,scope,update,onStart,onBack,extraAvailable
   const taskOn=!s.settings.disabled.includes(t.id)
   const timerInScope=chain&&(s.timer?.target.chainId===chain.id||s.labor?.chainId===chain.id)
   return <>
-    <button onClick={onBack}>返回</button>
+    <button className="room-back" onClick={onBack}>返回</button>
     <div className="task-heading">
-      <div className="spread"><h1>{t.name}</h1><button onClick={()=>setEditing(true)}>编辑</button></div>
-      <p>{scope??chain?.scope??t.room}{chain?.extra?' · 额外执行':''}</p>
+      <div className="spread"><h1>{t.name}</h1><button className="btn-tinted" onClick={()=>setEditing(true)}>编辑</button></div>
+      <p className="muted">{scope??chain?.scope??t.room}{chain?.extra?' · 额外执行':''}</p>
     </div>
     {editing&&<TaskEditor task={{...t,interval:frequency(s,t)}} isOverridden={Object.hasOwn(s.settings.overrides,t.id)}
       locked={t.steps.some((step,i)=>!step.wait&&s.durationLocks[durationInfo(s,draft,i).durationKey])}
@@ -102,64 +102,70 @@ export function TaskDetail({s,t,chain,scope,update,onStart,onBack,extraAvailable
         {chain.startedAt?<button className="primary" onClick={onContinue}>继续家务</button>:
           <button className="primary" onClick={onStart}>开始家务</button>}
       </div>}
-      {!chain&&enabled(s,t)&&extraAvailable&&<div className="actions"><button onClick={onExtra}>额外做一次</button></div>}
-      {!chain&&enabled(s,t)&&!startAllowed&&!extraAvailable&&<p>当前周期已处理。</p>}
-      {!enabled(s,t)&&!chain&&<p>这项家务当前已停用。</p>}
-      {timerInScope&&!stage&&<small>可在上方计时条查看本次计时。</small>}
+      {!chain&&enabled(s,t)&&extraAvailable&&<div className="actions"><button className="btn-tinted" onClick={onExtra}>额外做一次</button></div>}
+      {!chain&&enabled(s,t)&&!startAllowed&&!extraAvailable&&<p className="stage-note">当前周期已处理。</p>}
+      {!enabled(s,t)&&!chain&&<p className="stage-note">这项家务当前已停用。</p>}
+      {timerInScope&&!stage&&<p className="stage-note">可在上方计时条查看本次计时。</p>}
     </section>
     {stage&&<div id="current-task-stage">{stage}</div>}
-    <details className="panel"><summary>流程和耗时来源</summary>
-      <ol>{model.template.steps.map((step,i)=>{
-        const time=durationInfo(s,model,i)
-        return <li key={step.id}>{step.label} <small>{time.source==='设备等待'?'设备等待':formatMinutes(time.minutes)+' · '+time.source}
-          {chain?' · '+stageStatus[chain.steps[i].status]:''}</small></li>
-      })}</ol>
-      <p>{t.instructions}</p>
+    <details className="card-accordion"><summary>流程和耗时来源</summary>
+      <div className="accordion-body">
+        <ol>{model.template.steps.map((step,i)=>{
+          const time=durationInfo(s,model,i)
+          return <li key={step.id}>{step.label} <small>{time.source==='设备等待'?'设备等待':formatMinutes(time.minutes)+' · '+time.source}
+            {chain?' · '+stageStatus[chain.steps[i].status]:''}</small></li>
+        })}</ol>
+        <p className="muted">{t.instructions}</p>
+      </div>
     </details>
-    <details className="panel"><summary>执行频率和启用状态</summary>
-      <label className="check"><input type="checkbox" checked={taskOn} onChange={event=>{
-        const active=event.currentTarget.checked
-        void update(state=>{state.settings.disabled=active?state.settings.disabled.filter(id=>id!==t.id):[...new Set([...state.settings.disabled,t.id])]})
-      }}/> 启用这项家务</label>
-      {t.category==='daily'?<p>{t.frequency}</p>:<label className="field">{t.category==='weekly'?'每周次数':'间隔天数（0 为按需）'}
-        <input key={frequency(s,t)} type="number" inputMode="numeric" min={t.category==='optional'?0:1} max={t.category==='weekly'?7:3650} defaultValue={frequency(s,t)} onBlur={event=>{
-          const field=event.currentTarget
-          const count=field.valueAsNumber
-          const current=frequency(s,t)
-          if(!Number.isInteger(count)||count<(t.category==='optional'?0:1)||count>(t.category==='weekly'?7:3650)){
-            field.value=String(current)
-          }else if(count!==current)void update(state=>{state.settings.frequency[t.id]=count})
-        }}/></label>}
-      {enabled(s,t)&&startAllowed&&<button onClick={()=>void update(state=>{reportUrgent(state,t,Date.now())})}>
-        {s.urgent.includes(t.id)?'取消优先提醒':'报告现在需要处理'}
-      </button>}
+    <details className="card-accordion"><summary>执行频率和启用状态</summary>
+      <div className="accordion-body">
+        <label className="check"><input type="checkbox" checked={taskOn} onChange={event=>{
+          const active=event.currentTarget.checked
+          void update(state=>{state.settings.disabled=active?state.settings.disabled.filter(id=>id!==t.id):[...new Set([...state.settings.disabled,t.id])]})
+        }}/> 启用这项家务</label>
+        {t.category==='daily'?<p className="muted">{t.frequency}</p>:<label className="field">{t.category==='weekly'?'每周次数':'间隔天数（0 为按需）'}
+          <input key={frequency(s,t)} type="number" inputMode="numeric" min={t.category==='optional'?0:1} max={t.category==='weekly'?7:3650} defaultValue={frequency(s,t)} onBlur={event=>{
+            const field=event.currentTarget
+            const count=field.valueAsNumber
+            const current=frequency(s,t)
+            if(!Number.isInteger(count)||count<(t.category==='optional'?0:1)||count>(t.category==='weekly'?7:3650)){
+              field.value=String(current)
+            }else if(count!==current)void update(state=>{state.settings.frequency[t.id]=count})
+          }}/></label>}
+        {enabled(s,t)&&startAllowed&&<div className="actions"><button className="btn-tinted" onClick={()=>void update(state=>{reportUrgent(state,t,Date.now())})}>
+          {s.urgent.includes(t.id)?'取消优先提醒':'报告现在需要处理'}
+        </button></div>}
+      </div>
     </details>
-    {(resources.length>0||t.id==='F01')&&<details className="panel"><summary>设备设置</summary>
-      {resources.map(resource=><label className="field" key={resource}>{machines[resource]}预计运行（分钟）
-        <input key={s.settings.minutes[resource]} type="number" min="1" max="14400" inputMode="numeric" defaultValue={s.settings.minutes[resource]??''} onBlur={event=>{
-          const field=event.currentTarget
-          const value=field.valueAsNumber
-          if(field.value===''){void update(state=>{delete state.settings.minutes[resource]});return}
-          if(!Number.isFinite(value)||value<1||value>14400){field.value=String(s.settings.minutes[resource]??'');return}
-          if(value!==s.settings.minutes[resource])void update(state=>{state.settings.minutes[resource]=value})
-        }}/></label>)}
-      {t.id==='F01'&&<><h3>机器人可达范围</h3>
-        <p className="muted">进行中的清扫轮次保留原范围。新轮次使用这里的范围。</p>
-        {robotRooms.map(r=><label className="check" key={r}><input type="checkbox" checked={s.settings.robot.includes(r)} onChange={event=>{
-          const checked=event.currentTarget.checked
-          void update(state=>{
-            const before=state.settings.robot.includes(r)
-            if(before===checked)return
-            state.settings.robot=checked?[...state.settings.robot,r]:state.settings.robot.filter(a=>a!==r)
-            refreshUnstartedRobot(state)
-          })
-        }}/>{r}</label>)}</>}
+    {(resources.length>0||t.id==='F01')&&<details className="card-accordion"><summary>设备设置</summary>
+      <div className="accordion-body">
+        {resources.map(resource=><label className="field" key={resource}>{machines[resource]}预计运行（分钟）
+          <input key={s.settings.minutes[resource]} type="number" min="1" max="14400" inputMode="numeric" defaultValue={s.settings.minutes[resource]??''} onBlur={event=>{
+            const field=event.currentTarget
+            const value=field.valueAsNumber
+            if(field.value===''){void update(state=>{delete state.settings.minutes[resource]});return}
+            if(!Number.isFinite(value)||value<1||value>14400){field.value=String(s.settings.minutes[resource]??'');return}
+            if(value!==s.settings.minutes[resource])void update(state=>{state.settings.minutes[resource]=value})
+          }}/></label>)}
+        {t.id==='F01'&&<><h3>机器人可达范围</h3>
+          <p className="muted">进行中的清扫轮次保留原范围。新轮次使用这里的范围。</p>
+          {robotRooms.map(r=><label className="check" key={r}><input type="checkbox" checked={s.settings.robot.includes(r)} onChange={event=>{
+            const checked=event.currentTarget.checked
+            void update(state=>{
+              const before=state.settings.robot.includes(r)
+              if(before===checked)return
+              state.settings.robot=checked?[...state.settings.robot,r]:state.settings.robot.filter(a=>a!==r)
+              refreshUnstartedRobot(state)
+            })
+          }}/>{r}</label>)}</>}
+      </div>
     </details>}
-    {!!labor.length&&<details className="panel"><summary>历次主动劳动</summary>{labor.map(record=>
+    {!!labor.length&&<details className="card-accordion"><summary>历次主动劳动</summary><div className="accordion-body">{labor.map(record=>
       <div className="spread target" key={record.id}>
         <span>{localTime(record.startedAt)} · {record.completed?'完整完成':'本次劳动'}</span><small>{laborDuration(laborMilliseconds(record))}</small>
-      </div>)}</details>}
-    <section className="section"><h2>相关历史</h2>{usage.length?<HistoryList chains={usage} timings={s.timerRecords} labor={s.laborRecords}/>:<p>暂无记录。</p>}</section>
+      </div>)}</div></details>}
+    <section className="section"><h2>相关历史</h2>{usage.length?<HistoryList chains={usage} timings={s.timerRecords} labor={s.laborRecords}/>:<p className="empty-card">暂无记录。</p>}</section>
   </>
 }
 

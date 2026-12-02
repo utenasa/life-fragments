@@ -23,9 +23,21 @@ import './ios.css'
 export type Update = (fn:(s:AppState)=>void|AppState,clearLegacy?:boolean)=>Promise<void>
 type Focus = {templateId:string;chainId?:string;scope?:string;execute?:boolean}
 const taskViews=['家务库','进行中','周计划'] as const
+const roomIcons:Record<string,string>={
+  玄关:'M5 20V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v15M3 20h18M15 12h.01',
+  客厅:'M4 11V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4M2 11h20v6H2zM6 17v2M18 17v2',
+  主卧:'M3 18v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6M5 10V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4',
+  卫生间:'M7 7a4 4 0 0 1 8 0v1H7V7Zm-2 5h14v2a5 5 0 0 1-5 5h-4a5 5 0 0 1-5-5v-2Zm4 7v2m6-2v2',
+  阳台:'M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2',
+  厨房:'M4 7h16v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7Zm4-4v4m8-4v4M8 13h8',
+  杂物间:'M3 7h18v13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7Zm5-4h8l2 4H6l2-4Zm2 8h4',
+}
+function RoomIcon({room,size=18}:{room:string;size?:number}){
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={roomIcons[room]??roomIcons['杂物间']}/></svg>
+}
 
 function OptionalFilter({limit,onChange}:{limit:number;onChange:(limit:number)=>void}){
-  return <details className="limit-filter"><summary>按时间筛选</summary>
+  return <details className="sub-card limit-filter"><summary>按时间筛选</summary>
     <label className="field">本次最多<select value={limit} onChange={e=>onChange(Number(e.currentTarget.value))}>
       <option value="0">不限</option>{[5,15,30,60].map(n=><option value={n} key={n}>{n} 分钟</option>)}
     </select></label>
@@ -90,8 +102,8 @@ function App(){
     const preference=window.matchMedia('(prefers-color-scheme: dark)')
     const sync=()=>{
       const dark=theme==='dark'||theme==='auto'&&preference.matches
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content',dark?'#11141c':'#f2f3f8')
-      document.body.style.backgroundColor=dark?'#11141c':'#f2f3f8'
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content',dark?'#131714':'#f3f5ef')
+      document.body.style.backgroundColor=dark?'#131714':'#f3f5ef'
     }
     sync()
     preference.addEventListener('change',sync)
@@ -173,7 +185,7 @@ function App(){
     const minutes=durationInfo(s!,c,index).minutes
     return <div className="panel compact-task spread" key={c.id}>
       <div><strong>{c.template.name}</strong><p>{current.label} · {current.wait?'设备等待':formatMinutes(minutes)}<br/>整链剩余 {formatMinutes(chainDuration(s!,c,true))}</p></div>
-      <button onClick={()=>openExecution(c,!ongoing(c)&&canStartLabor(s!,c))}>{ongoing(c)?'继续':'开始'}</button>
+      <button className="btn-tinted" onClick={()=>openExecution(c,!ongoing(c)&&canStartLabor(s!,c))}>{ongoing(c)?'继续':'开始'}</button>
     </div>
   }
   const section=(title:string,children:ReactNode)=><section className="section"><h2>{title}</h2>{children}</section>
@@ -216,45 +228,57 @@ function App(){
 
       {tab===0&&<>
         <h1>今天</h1>
-        <div className="today-total"><span>已劳动</span><strong>{laborDuration(todayLaborMs(s,now))}</strong></div>
+        <section className="panel today-hero" aria-label="今日劳动概况">
+          <div className="today-hero-main">
+            <div><small className="today-kicker">今日已劳动</small><strong className="today-figure">{laborDuration(todayLaborMs(s,now))}</strong></div>
+            <div className="today-hero-right">
+              <strong>预计剩余 {formatMinutes(requiredMinutes)}</strong>
+              <small>{handledToday.length?`已处理 ${handledToday.length} 项每日`:required.length?`还有 ${required.length} 项待处理`:'必要事项已清空'}</small>
+            </div>
+          </div>
+          {(handledToday.length+required.length)>0&&<div className="progress-track" aria-hidden="true">
+            <div className="progress-fill" style={{width:Math.round(100*handledToday.length/(handledToday.length+required.length))+'%'}}/>
+          </div>}
+        </section>
         {!!(urgent.length||waiting.length||s.legacy.reminders.length)&&section('需要续接',<>
           {urgent.map(c=>quick(c))}
-          {!!waiting.length&&<details className="wait-list"><summary>设备正在运行 · {waiting.length} 项{awaitingCount?`（${awaitingCount} 项待确认）`:''}</summary>{waiting.map(c=>stage(c,true))}</details>}
-          {s.legacy.reminders.map(item=><div className="panel spread" key={item.id}><p>旧版晾衣提醒 · {localTime(item.due)}</p><button onClick={()=>void update(x=>{
+          {!!waiting.length&&<details className="card-accordion wait-list"><summary>设备正在运行 · {waiting.length} 项{awaitingCount?`（${awaitingCount} 项待确认）`:''}</summary><div className="accordion-body">{waiting.map(c=>stage(c,true))}</div></details>}
+          {s.legacy.reminders.map(item=><div className="panel spread" key={item.id}><p>旧版晾衣提醒 · {localTime(item.due)}</p><button className="btn-tinted" onClick={()=>void update(x=>{
             x.legacy.reminders=x.legacy.reminders.filter(r=>r.id!==item.id)
           })}>已处理</button></div>)}
         </>)}
-        <p className="today-estimate">剩余必要事项预计 {formatMinutes(requiredMinutes)}</p>
         {section('每日基本家务',<>
           <div className="today-quick">{daily.map(c=>quick(c))}</div>
-          {!!handledToday.length&&<details className="today-completed"><summary>已处理 · {handledToday.length} 项</summary>
-            {handledToday.map(c=><div className="spread done" key={c.id}>
+          {!!handledToday.length&&<details className="card-accordion today-completed"><summary>已处理 · {handledToday.length} 项</summary>
+            <div className="accordion-body">{handledToday.map(c=><div className="spread done" key={c.id}>
               <span>{c.template.name} · {c.skipped?'无需处理':'已完成'}</span>
-              {c.template.id!=='D05'&&<button onClick={()=>void update(x=>undoDaily(x,c.id,Date.now()))}>撤销</button>}
-            </div>)}
+              {c.template.id!=='D05'&&<button className="quiet" onClick={()=>void update(x=>undoDaily(x,c.id,Date.now()))}>撤销</button>}
+            </div>)}</div>
           </details>}
           {!daily.some(c=>c.template.id==='D05')&&!urgent.some(c=>c.template.id==='D05')&&s.settings.disabled.includes('D05')===false&&
-            !handledToday.some(c=>c.template.id==='D05')&&<p className="muted">玄关有待带垃圾时会显示「带走垃圾」。</p>}
+            !handledToday.some(c=>c.template.id==='D05')&&<p className="stage-note">玄关有待带垃圾时会显示「带走垃圾」。</p>}
         </>)}
         {section('今日周期必做',<>
-          {s.plan.ended?<p>已暂停今天的普通安排。</p>:next?quick(next):<p>目前没有可执行的周期事项。</p>}
+          {s.plan.ended?<div className="empty-card">已暂停今天的普通安排。</div>:next?quick(next):<div className="empty-card">目前没有可执行的周期事项。</div>}
           {!s.plan.ended&&laundryCheckDue(s,day)&&<div className="panel">
             <strong>检查脏衣量</strong>
-            <div className="actions"><button onClick={()=>{
+            <div className="actions"><button className="primary" onClick={()=>{
               const laundry=tasks.find(t=>t.id==='L01')
               if(laundry)startTask(laundry,undefined,false,1)
-            }}>衣物够了，开始洗衣</button><button onClick={()=>void update(x=>deferLaundry(x,Date.now()))}>两天后再看</button></div>
+            }}>衣物够了，开始洗衣</button><button className="quiet" onClick={()=>void update(x=>deferLaundry(x,Date.now()))}>两天后再看</button></div>
           </div>}
-          {!!dueCycles.length&&<details><summary>查看今天的周期计划</summary>{chainList(dueCycles)}</details>}
+          {!!dueCycles.length&&<details className="card-accordion"><summary>查看今天的周期计划</summary><div className="accordion-body">{chainList(dueCycles)}</div></details>}
         </>)}
         {section('可选家务',<>
           {picked&&quick(picked)}
-          <div className="actions"><button onClick={()=>draw(picked)}>{picked?'换一件':'抽一件'}</button>
-            {s.plan.ended?<button onClick={()=>void update(x=>{x.plan.ended=false})}>恢复今天的安排</button>:
-              <button onClick={()=>void update(x=>{x.plan.ended=true;delete x.plan.pick;delete x.plan.pickAuto})}>今天不做了</button>}
+          <div className="panel optional-box">
+            <div className="actions"><button className="btn-tinted" onClick={()=>draw(picked)}>{picked?'换一件':'抽一件'}</button>
+              {s.plan.ended?<button className="btn-tinted" onClick={()=>void update(x=>{x.plan.ended=false})}>恢复今天的安排</button>:
+                <button className="quiet" onClick={()=>void update(x=>{x.plan.ended=true;delete x.plan.pick;delete x.plan.pickAuto})}>今天不做了</button>}
+            </div>
+            <OptionalFilter limit={limit} onChange={setLimit}/>
+            {drawn&&!picked&&<p className="stage-note">暂时没有合适的可选家务。</p>}
           </div>
-          <OptionalFilter limit={limit} onChange={setLimit}/>
-          {drawn&&!picked&&<p>暂时没有合适的可选家务。</p>}
         </>)}
       </>}
 
@@ -262,7 +286,7 @@ function App(){
         {focus?.execute&&selectedChain?<div className="execution">
           <button className="room-back" onClick={()=>setFocus({...focus,execute:false})}>返回家务详情</button>
           <h1>{selectedChain.template.name}</h1>
-          <p>剩余主动劳动 {formatMinutes(chainDuration(s,selectedChain,true))}</p>
+          <p className="muted">剩余主动劳动 {formatMinutes(chainDuration(s,selectedChain,true))}</p>
           <ol className="execution-progress">{selectedChain.template.steps.map((part,i)=>
             <li key={part.id} aria-current={i===activeIndex(selectedChain)?'step':undefined}>
               {selectedChain.steps[i].status==='completed'?'✓ ':''}{part.label}
@@ -273,7 +297,7 @@ function App(){
           extraAvailable={!!dailyDone&&!extraUsed&&!selectedChain} startAllowed={!dailyHandled&&!dailyDone}
           onExtra={()=>startTask(selectedTask,focus?.scope,true)} stage={selectedChain?.template.steps.length===1?stage(selectedChain):undefined}
           onContinue={()=>selectedChain&&openExecution(selectedChain)} onScope={scope=>setFocus(previous=>previous&&({...previous,scope}))}/>}
-        {tab===2&&roomDraw&&selectedChain&&<div className="actions"><button onClick={()=>draw(selectedChain,room)}>换一个</button></div>}
+        {tab===2&&roomDraw&&selectedChain&&<div className="actions"><button className="btn-tinted" onClick={()=>draw(selectedChain,room)}>换一个</button></div>}
       </div>}
 
       {tab===1&&!selectedTask&&<>
@@ -281,27 +305,27 @@ function App(){
         <Segmented label="家务视图" choices={taskViews} value={taskView} onChange={setTaskView}/>
         {taskView==='周计划'&&section('周目标',<div className="panel">
           <div className="spread week-control">
-            <button onClick={()=>setWeekOffset(n=>n-1)}>前一周</button>
+            <button className="quiet week-prev" onClick={()=>setWeekOffset(n=>n-1)}>前一周</button>
             <span aria-live="polite">{selectedWeek.slice(5)} – {shift(selectedWeek,6).slice(5)}</span>
-            <button onClick={()=>setWeekOffset(n=>n+1)}>后一周</button>
+            <button className="quiet week-next" onClick={()=>setWeekOffset(n=>n+1)}>后一周</button>
           </div>
           {weekOffset!==0&&<button className="quiet" onClick={()=>setWeekOffset(0)}>回到本周</button>}
-          {weekOffset>0&&<p>预计目标与参考安排</p>}
+          {weekOffset>0&&<p className="stage-note">预计目标与参考安排</p>}
           {tasks.filter(t=>t.category==='weekly'&&(weekOffset<=0||enabled(s,t))).map(t=><div className="spread target" key={t.id}><span>{t.name}</span>
             <span>{weekOffset>0?`预计 ${frequency(s,t)} 次`:`${weeklyCount(s,t.id,selectedWeek)} / ${frequency(s,t)}`}</span></div>)}
           {weekOffset<=0&&tasks.filter(t=>t.category==='rolling').map(t=>{
             const last=s.events.findLast(e=>e.template===t.id&&(weekOffset===0||e.date<shift(selectedWeek,7)))
             return <div className="spread target" key={t.id}><span>{t.name}</span><span>{last?(weekOffset===0?'下次 '+shift(last.date,frequency(s,t)):'最近 '+last.date):'暂无完成记录'}</span></div>
           })}
-          {weekOffset===0&&<details><summary>本周安排</summary>
-            {allocationRows.length?<ul>{allocationRows}</ul>:<p>本周暂无待安排的周期事项。</p>}
+          {weekOffset===0&&<details className="sub-card"><summary>本周安排</summary>
+            {allocationRows.length?<ul>{allocationRows}</ul>:<p className="muted">本周暂无待安排的周期事项。</p>}
           </details>}
-          {weekOffset>0&&<details open><summary>参考安排</summary>{previewRows.length?<ul>{previewRows.map((entry,i)=>
-            <li key={entry.template.id+'-'+i}>{entry.day.slice(5)} · {entry.template.name} · {formatMinutes(entry.minutes)}</li>)}</ul>:<p>暂无参考安排。</p>}</details>}
+          {weekOffset>0&&<details className="sub-card" open><summary>参考安排</summary>{previewRows.length?<ul>{previewRows.map((entry,i)=>
+            <li key={entry.template.id+'-'+i}>{entry.day.slice(5)} · {entry.template.name} · {formatMinutes(entry.minutes)}</li>)}</ul>:<p className="muted">暂无参考安排。</p>}</details>}
         </div>)}
-        {taskView==='进行中'&&section('进行中',chains.some(ongoing)?chainList(chains.filter(ongoing)):<p>暂无进行中的家务。</p>)}
+        {taskView==='进行中'&&section('进行中',chains.some(ongoing)?chainList(chains.filter(ongoing)):<div className="empty-card">暂无进行中的家务。</div>)}
         {taskView==='家务库'&&<><section className="section">
-          <div className="spread"><h2>家务库</h2><button onClick={()=>setCreating(value=>!value)}>{creating?'关闭表单':'自定义家务'}</button></div>
+          <div className="spread"><h2>家务库</h2><button className="btn-tinted" onClick={()=>setCreating(value=>!value)}>{creating?'关闭表单':'自定义家务'}</button></div>
           {creating&&<CustomTaskForm onCancel={()=>setCreating(false)} onCreate={async task=>{
             const saved=await commit(x=>{x.settings.custom.push(task)})
             if(saved){setCreating(false);showTask(task)}
@@ -315,11 +339,11 @@ function App(){
           <TaskList items={tasks.filter(t=>(!area||t.room===area)&&[t.id,t.name,t.room].join(' ').toLowerCase().includes(query.toLowerCase().trim()))} onSelect={showTask}/>
         </section>
         {section('历史记录',<>
-          {history.length?<HistoryList chains={history} timings={s.timerRecords} labor={s.laborRecords}/>:<p>暂无记录。</p>}
-          {!!s.timerRecords.length&&<details className="panel"><summary>计时记录</summary>{[...s.timerRecords].reverse().map(entry=>
-            <div className="spread target" key={entry.id}><span>{entry.target.title}<small> · {localTime(entry.recordedAt)}</small></span><span>{formatMinutes(entry.minutes)}</span></div>)}</details>}
-          {!!s.legacy.entries.length&&<details className="panel"><summary>升级前的记录</summary>{[...s.legacy.entries].reverse().map(e=>
-            <p key={e.id}>{e.day} · {e.room.name} · {e.task.name} · {formatMinutes(e.minutes)}</p>)}</details>}
+          {history.length?<HistoryList chains={history} timings={s.timerRecords} labor={s.laborRecords}/>:<div className="empty-card">暂无记录。</div>}
+          {!!s.timerRecords.length&&<details className="card-accordion"><summary>计时记录</summary><div className="accordion-body">{[...s.timerRecords].reverse().map(entry=>
+            <div className="spread target" key={entry.id}><span>{entry.target.title}<small> · {localTime(entry.recordedAt)}</small></span><span>{formatMinutes(entry.minutes)}</span></div>)}</div></details>}
+          {!!s.legacy.entries.length&&<details className="card-accordion"><summary>升级前的记录</summary><div className="accordion-body">{[...s.legacy.entries].reverse().map(e=>
+            <p key={e.id}>{e.day} · {e.room.name} · {e.task.name} · {formatMinutes(e.minutes)}</p>)}</div></details>}
         </>)}</>}
       </>}
 
@@ -327,40 +351,68 @@ function App(){
         <h1>房间</h1>
         {!roomOpen?<div className="room-grid">
           {Object.keys(rooms).map(r=>{
-            const enabled=s.settings.rooms[r].active
+            const roomOn=s.settings.rooms[r].active
             const active=chains.filter(c=>(c.scope===r||c.target.includes(r))&&ongoing(c))
             const urgentCount=active.filter(c=>isCritical(c)).length
-            return <button className="task-row" key={r} onClick={()=>{setRoom(r);setRoomOpen(true);setRoomDraw(false)}}>
-              <span>{r}</span><small>{!enabled?'已暂停':urgentCount?`${urgentCount} 项待续接`:active.length?`${active.length} 项进行中`:
-                s.settings.rooms[r].recovered?'常规维护':'可查看恢复顺序'}</small>
+            const tone=!roomOn?'muted':urgentCount?'warn':active.length?'running':s.settings.rooms[r].recovered?'active':'neutral'
+            const badge=!roomOn?'已暂停':urgentCount?`${urgentCount} 待续接`:active.length?`${active.length} 进行中`:s.settings.rooms[r].recovered?'常规维护':'待恢复'
+            const hint=!roomOn?'点击可启用':urgentCount?'需要及时处理':active.length?'点击查看进度':s.settings.rooms[r].recovered?'状态良好':'查看恢复顺序'
+            return <button className="room-tile" data-disabled={!roomOn||undefined} key={r} onClick={()=>{setRoom(r);setRoomOpen(true);setRoomDraw(false)}}>
+              <span className="room-name">{r}</span>
+              <span className="room-icon" data-tone={tone}><RoomIcon room={r}/></span>
+              <small className="room-status" data-tone={tone}>{badge}</small>
+              <span className="room-sub">{hint}</span>
             </button>
           })}
         </div>:<>
         <button className="room-back" onClick={()=>setRoomOpen(false)}>所有房间</button>
-        <section className="panel">
-          <h2>{room}</h2><p>{rooms[room as keyof typeof rooms]}</p>
-          <p>{roomState.active?roomState.recovered?'常规维护':nextRecovery?'还有恢复步骤':'恢复步骤已处理':'房间已停用'}</p>
+        <section className="panel room-hero">
+          <div className="room-hero-head">
+            <span className="room-icon large" data-tone={!roomState.active?'muted':roomState.recovered?'active':'neutral'}><RoomIcon room={room} size={22}/></span>
+            <div className="room-hero-title">
+              <h2>{room}</h2>
+              <span className="room-status" data-tone={!roomState.active?'muted':roomState.recovered?'active':'neutral'}>
+                {!roomState.active?'房间已停用':roomState.recovered?'常规维护':nextRecovery?'恢复中':'可进入常规维护'}
+              </span>
+            </div>
+          </div>
+          <div className="room-chips">{rooms[room as keyof typeof rooms].replace(/^[^：]+：/,'').split('、').map(item=>
+            <span className="room-chip" key={item}>{item}</span>)}</div>
           <div className="actions"><button className="primary" disabled={!roomState.active} onClick={()=>draw(undefined,room)}>随机整理这间房</button></div>
-          {roomDraw&&<p>这间房暂时没有合适的可选家务。</p>}
-          <details><summary>房间配置</summary><label className="check"><input type="checkbox" checked={roomState.active} onChange={event=>{
-            const active=event.currentTarget.checked
-            void update(x=>setRoomActive(x,room,active))
-          }}/> 启用这个房间</label></details>
+          {roomDraw&&<p className="stage-note">这间房暂时没有合适的可选家务。</p>}
+          <div className="room-toggle-row">
+            <label className="check"><input type="checkbox" checked={roomState.active} onChange={event=>{
+              const active=event.currentTarget.checked
+              void update(x=>setRoomActive(x,room,active))
+            }}/> 启用这个房间</label>
+          </div>
         </section>
-        {section('当前需要处理',roomDue.length?chainList(roomDue):<p>当前没有待处理事项。</p>)}
-        {section('正在进行',chains.some(c=>related(c)&&ongoing(c))?chainList(chains.filter(c=>related(c)&&ongoing(c))):<p>暂无进行中的家务。</p>)}
-        {section('恢复顺序',<div className="panel">
-          {roomState.recovered?<p>常规维护</p>:<>
-            {nextRecovery?<><p>下一步 · {nextRecovery.t.name}</p><button disabled={!roomState.active} onClick={()=>showTask(nextRecovery.t,room)}>查看这一步</button></>:<p>可以进入常规维护。</p>}
-            <details><summary>查看恢复顺序</summary><ol>{roomStages.map(({t,done})=>
+        {section('当前需要处理',roomDue.length?chainList(roomDue):<div className="empty-card">当前没有待处理事项。</div>)}
+        {section('正在进行',chains.some(c=>related(c)&&ongoing(c))?chainList(chains.filter(c=>related(c)&&ongoing(c))):<div className="empty-card">暂无进行中的家务。</div>)}
+        {section('恢复顺序',<div className="panel recovery-card">
+          {roomState.recovered?<p className="stage-note">已确认基础恢复，目前按常规维护节奏安排。</p>:<>
+            <div className="spread">
+              <strong>恢复进度</strong>
+              <small className="muted">{roomStages.filter(x=>x.done).length} / {roomStages.length} 步</small>
+            </div>
+            {roomStages.length>0&&<div className="progress-track" aria-hidden="true">
+              <div className="progress-fill" style={{width:Math.round(100*roomStages.filter(x=>x.done).length/roomStages.length)+'%'}}/>
+            </div>}
+            {nextRecovery?<div className="recovery-next spread">
+              <div><small className="muted">下一步</small><div><strong>{nextRecovery.t.name}</strong></div></div>
+              <button className="btn-tinted" disabled={!roomState.active} onClick={()=>showTask(nextRecovery.t,room)}>查看这一步</button>
+            </div>:<p className="stage-note">恢复步骤已全部处理，可以进入常规维护。</p>}
+            <details className="sub-card"><summary>查看恢复顺序</summary><ol>{roomStages.map(({t,done})=>
               <li key={t.id}>{t.name} · {done?'已处理':t.id===nextRecovery?.t.id?'可以做':'稍后解锁'}</li>)}</ol></details>
           </>}
-          <button disabled={!roomState.active} onClick={()=>void update(x=>{x.settings.rooms[room].recovered=!x.settings.rooms[room].recovered})}>
-            {roomState.recovered?'重新进入恢复':'确认基础已恢复'}
-          </button>
+          <div className="actions">
+            <button className={roomState.recovered?'quiet':'btn-tinted'} disabled={!roomState.active} onClick={()=>void update(x=>{x.settings.rooms[room].recovered=!x.settings.rooms[room].recovered})}>
+              {roomState.recovered?'重新进入恢复':'确认基础已恢复'}
+            </button>
+          </div>
         </div>)}
         {section('这个房间的家务',<TaskList items={roomTasks} onSelect={t=>showTask(t,room)}/>)}
-        {section('最近完成',taskHistory(s,c=>related(c)&&!!c.done).length?<HistoryList chains={taskHistory(s,c=>related(c)&&!!c.done).slice(0,5)} timings={s.timerRecords} labor={s.laborRecords}/>:<p>暂无记录。</p>)}
+        {section('最近完成',taskHistory(s,c=>related(c)&&!!c.done).length?<HistoryList chains={taskHistory(s,c=>related(c)&&!!c.done).slice(0,5)} timings={s.timerRecords} labor={s.laborRecords}/>:<div className="empty-card">暂无记录。</div>)}
         </>}
       </>}
 

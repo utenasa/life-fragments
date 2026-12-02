@@ -126,6 +126,7 @@ function LaborAdjustment({session,update,onClose}:{session:LaborSession;update:U
   const valid=Number.isFinite(value)&&value>=0
   useEffect(()=>{dialog.current?.showModal()},[])
   return <dialog ref={dialog} className="labor-adjustment" aria-label="调整本次劳动时间" onCancel={onClose}>
+    <div className="sheet-grabber" aria-hidden="true"/>
     <form onSubmit={event=>{
       event.preventDefault()
       if(!valid)return
@@ -171,12 +172,14 @@ export function LaborControls({session,update,compact=false}:{session:LaborSessi
 export function LaborBar({s,update,onReturn}:{s:AppState;update:Update;onReturn:(chainId:string)=>void}){
   const session=s.labor
   if(!session)return null
+  const running=session.activeSince!==undefined
   return <aside aria-label="当前家务计时" className="active-timer-bar">
     <div className="timer-bar-line">
+      <span className={running?'live-dot running':'live-dot'} aria-hidden="true"/>
       <span className="timer-name" title={session.title}>{session.title}</span>
       <LaborClock session={session}/>
-      <button type="button" onClick={()=>onReturn(session.chainId)}>返回任务</button>
-      <details className="timer-menu"><summary>{session.activeSince===undefined?'已暂停':'计时中'}</summary>
+      <button type="button" className="island-return" onClick={()=>onReturn(session.chainId)}>返回任务</button>
+      <details className="timer-menu"><summary>{running?'计时中':'已暂停'}</summary>
         <div className="timer-popover"><LaborActions key={session.id} session={session} update={update}/></div>
       </details>
     </div>

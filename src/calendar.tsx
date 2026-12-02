@@ -197,8 +197,9 @@ function RecordSheet({item,defaultDay,today,update,onClose}:{
     finally{setSaving(false)}
   }
   return <dialog className="app-sheet cal-edit" ref={dialog} aria-labelledby="cal-sheet-title" onCancel={event=>{event.preventDefault();onClose()}}>
+    <div className="sheet-grabber" aria-hidden="true"/>
     <form onSubmit={event=>void save(event)}>
-      <div className="spread sheet-title"><h2 id="cal-sheet-title">{item?'编辑劳动记录':'补录家务'}</h2><button type="button" onClick={onClose}>取消</button></div>
+      <div className="spread sheet-title"><h2 id="cal-sheet-title">{item?'编辑劳动记录':'补录家务'}</h2><button type="button" className="quiet" onClick={onClose}>取消</button></div>
       {editableDetails?<>
         <label className="field">家务名称<input name="name" maxLength={80} autoComplete="off" defaultValue={item?.title} required/></label>
         <label className="field">房间<select name="room" defaultValue={item?.room}>{[...new Set(['全屋',...Object.keys(rooms),item?.room??'全屋'])].map(room=><option key={room}>{room}</option>)}</select></label>

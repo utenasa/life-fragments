@@ -27,7 +27,8 @@ export function Sheet({title,onClose,children}:{title:string;onClose:()=>void;ch
     return ()=>{if(element?.open)element.close()}
   },[])
   return <dialog ref={ref} className="app-sheet" aria-label={title} onCancel={e=>{e.preventDefault();onClose()}}>
-    <div className="spread sheet-title"><h2>{title}</h2><button type="button" onClick={onClose}>关闭</button></div>{children}
+    <div className="sheet-grabber" aria-hidden="true"/>
+    <div className="spread sheet-title"><h2>{title}</h2><button type="button" className="quiet" onClick={onClose}>关闭</button></div>{children}
   </dialog>
 }
 

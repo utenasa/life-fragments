@@ -55,19 +55,16 @@ export function Stage({s,c,update,now,compact=false,onExecute}:{s:AppState;c:Cha
     if(c.credits?.includes('pet-trash'))hints=hints.map(hint=>hint.replace('及猫砂盆旁垃圾桶',''))
   }
   return <article className="panel stage" data-chain={c.template.id} data-step={def.id}>
-    <div className="eyebrow">{c.scope}{c.extra?' · 额外执行':''}{isCritical(c)?' · 优先续接':''}</div>
-    <h3>{c.template.name}</h3>
-    {!simple&&<p className="stage-label">{def.label}</p>}
-    {!def.wait&&<p className="muted">{estimate.minutes?'预计 '+formatMinutes(estimate.minutes):'顺手处理'}
-      {!simple&&' · 整链剩余 '+formatMinutes(chainDuration(s,c,true))}</p>}
-    {c.template.id==='D06'&&c.credits?.includes('litter')&&<p className="muted">本次铲砂已由彻底换砂抵扣，仍需换水及检查猫粮。</p>}
-    {hints.length>0&&<details className="stage-hints"><summary>操作提示</summary><ul>{hints.map((hint,n)=><li key={n}>{hint}</li>)}</ul>
-      {c.template.id==='D06'&&!c.credits?.includes('pet-trash')&&<label className="check"><input type="checkbox" checked={!!c.petTrashHandled} onChange={event=>{
-        const checked=event.currentTarget.checked
-        edit(live=>{live.petTrashHandled=checked})
-      }}/> 本次已处理猫砂盆旁的垃圾桶</label>}
-    </details>}
-    {c.template.id==='D04'&&i===0&&<p>{bins.filter(bin=>!c.credits?.includes('pet-trash')||!bin.includes('阳台')).join('、')}，以及食物垃圾。</p>}
+    <div className="stage-head">
+      <div>
+        <div className="eyebrow">{c.scope}{c.extra?' · 额外执行':''}{isCritical(c)?' · 优先续接':''}</div>
+        <h3>{c.template.name}</h3>
+        {!simple&&<p className="stage-label">{def.label}</p>}
+        {!def.wait&&<p className="muted stage-meta">{estimate.minutes?'预计 '+formatMinutes(estimate.minutes):'顺手处理'}
+          {!simple&&' · 整链剩余 '+formatMinutes(chainDuration(s,c,true))}</p>}
+      </div>
+    </div>
+    {c.template.id==='D06'&&c.credits?.includes('litter')&&<p className="stage-note">本次铲砂已由彻底换砂抵扣，仍需换水及检查猫粮。</p>}
     {c.template.id==='D04'&&<label className="check"><input type="checkbox" checked={s.urgentTrash} onChange={event=>{
       const checked=event.currentTarget.checked
       void update(x=>{x.urgentTrash=checked})
@@ -80,7 +77,7 @@ export function Stage({s,c,update,now,compact=false,onExecute}:{s:AppState;c:Cha
       const checked=event.currentTarget.checked
       edit(live=>{live.bedConfirmed=checked})
     }}/>{c.fallbackBed?'确认可以在睡前洗烘并铺回':'已备好干净床品'}</label>}
-    {c.template.id==='L01'&&(def.id==='wash'||def.id==='2')&&<details>
+    {c.template.id==='L01'&&(def.id==='wash'||def.id==='2')&&<details className="sub-card">
       <summary>本批衣物选项</summary>
       <label className="check"><input type="checkbox" checked={!!c.towelsIncluded} onChange={event=>{
         const checked=event.currentTarget.checked
@@ -95,7 +92,7 @@ export function Stage({s,c,update,now,compact=false,onExecute}:{s:AppState;c:Cha
       const checked=event.currentTarget.checked
       edit(live=>{live.materialConfirmed=checked})
     }}/> 已确认地面材质适用</label>}
-    {c.template.id==='F01'&&prepare&&!compact&&<details><summary>本次清扫范围</summary>
+    {c.template.id==='F01'&&prepare&&!compact&&<details className="sub-card"><summary>本次清扫范围</summary>
       {c.target.filter(r=>!c.covered.includes(r)).map(r=><label className="check" key={r}><input type="checkbox" checked={c.batch.includes(r)} disabled={acting||c.batch.length===1&&c.batch.includes(r)} onChange={event=>{
         const checked=event.currentTarget.checked
         edit(live=>{
@@ -103,13 +100,13 @@ export function Stage({s,c,update,now,compact=false,onExecute}:{s:AppState;c:Cha
           else if(live.batch.length>1)live.batch=live.batch.filter(x=>x!==r)
         })
       }}/>{r}</label>)}</details>}
-    {c.template.id==='F01'&&def.id==='prepare'&&!compact&&<details><summary>分房间保存地面整理</summary><div className="actions">
-      {c.batch.map(r=><button key={r} type="button" disabled={c.preparedRooms?.includes(r)} onClick={()=>void update(state=>finishRobotRoom(state,c.id,r))}>{c.preparedRooms?.includes(r)?r+'已整理':'已整理'+r}</button>)}
+    {c.template.id==='F01'&&def.id==='prepare'&&!compact&&<details className="sub-card"><summary>分房间保存地面整理</summary><div className="actions">
+      {c.batch.map(r=><button key={r} type="button" className="btn-tinted" disabled={c.preparedRooms?.includes(r)} onClick={()=>void update(state=>finishRobotRoom(state,c.id,r))}>{c.preparedRooms?.includes(r)?r+'已整理':'已整理'+r}</button>)}
     </div></details>}
     {next?.wait&&!next.passive&&(!compact||acting)&&<label className="field">预计运行（分钟）<input type="number" inputMode="numeric" min="1" max="14400" placeholder={String(resource?s.settings.minutes[resource]??'按实际填写':'按实际填写')} value={delay} onChange={e=>setDelay(e.currentTarget.value)}/></label>}
-    {step.expectedEndAt!==undefined&&<p className="muted">{now>=step.expectedEndAt?'预计时间已到，请检查设备':`约剩 ${Math.ceil((step.expectedEndAt-now)/60000)} 分钟`} · {localTime(step.expectedEndAt)}</p>}
+    {step.expectedEndAt!==undefined&&<p className="stage-note">{now>=step.expectedEndAt?'预计时间已到，请检查设备':`约剩 ${Math.ceil((step.expectedEndAt-now)/60000)} 分钟`} · {localTime(step.expectedEndAt)}</p>}
     {acting&&session&&(!compact||simple)&&<LaborControls session={session} update={update} compact={simple}/>}
-    {blockReason&&<p className="muted">{blockReason}</p>}
+    {blockReason&&<p className="stage-note warn">{blockReason}</p>}
     <div className="actions">
       {def.wait?<button className="primary" onClick={complete}>确认实际结束</button>:canWork&&<>
         {(!acting||!simple&&compact)&&<button className="primary" disabled={!canStart&&(simple||!compact)} onClick={begin}>
@@ -118,16 +115,24 @@ export function Stage({s,c,update,now,compact=false,onExecute}:{s:AppState;c:Cha
         {acting&&(!compact||simple)&&<button className="primary" disabled={!canStart} onClick={complete}>
           {next?.wait&&!next.passive?'设备已开始，进入等待':simple?'完成':'完成阶段'}
         </button>}
-        {!acting&&c.template.id==='D05'&&<button onClick={complete}>顺路带走，确认完成</button>}
+        {!acting&&c.template.id==='D05'&&<button className="btn-tinted" onClick={complete}>顺路带走，确认完成</button>}
       </>}
-      {canMarkNone&&!acting&&<button onClick={()=>act('none')}>无需处理</button>}
-      {c.template.id==='F01'&&def.id==='prepare'&&(!compact||acting)&&<button onClick={()=>act('condition')}>地面已整洁，跳过整理</button>}
+      {canMarkNone&&!acting&&<button className="quiet" onClick={()=>act('none')}>无需处理</button>}
+      {c.template.id==='F01'&&def.id==='prepare'&&(!compact||acting)&&<button className="btn-tinted" onClick={()=>act('condition')}>地面已整洁，跳过整理</button>}
       {c.template.id==='F03'&&def.id==='prepare'&&c.materialConfirmed&&c.credits?.includes('dust')&&
-        <button onClick={()=>act('already')}>确认材质，前置除尘已抵扣</button>}
-      {c.template.id==='L03'&&def.optional&&(!compact||acting)&&<button onClick={()=>act('condition')}>这个区域没有衣物</button>}
-      {c.template.id==='D03'&&step.status==='ready'&&(i===1||i===2)&&<button onClick={()=>act('condition')}>{i===1?'饭碗无需清洗':'猫粮够了'}</button>}
+        <button className="btn-tinted" onClick={()=>act('already')}>确认材质，前置除尘已抵扣</button>}
+      {c.template.id==='L03'&&def.optional&&(!compact||acting)&&<button className="btn-tinted" onClick={()=>act('condition')}>这个区域没有衣物</button>}
+      {c.template.id==='D03'&&step.status==='ready'&&(i===1||i===2)&&<button className="btn-tinted" onClick={()=>act('condition')}>{i===1?'饭碗无需清洗':'猫粮够了'}</button>}
     </div>
-    {!simple&&!compact&&<details><summary>完整家务链</summary>
+    {(hints.length>0||c.template.id==='D04'&&i===0)&&<details className="sub-card stage-hints"><summary>操作提示</summary>
+      {c.template.id==='D04'&&i===0&&<p className="muted">涉及位置：{bins.filter(bin=>!c.credits?.includes('pet-trash')||!bin.includes('阳台')).join('、')}，以及食物垃圾。</p>}
+      {hints.length>0&&<ul>{hints.map((hint,n)=><li key={n}>{hint}</li>)}</ul>}
+      {c.template.id==='D06'&&!c.credits?.includes('pet-trash')&&<label className="check"><input type="checkbox" checked={!!c.petTrashHandled} onChange={event=>{
+        const checked=event.currentTarget.checked
+        edit(live=>{live.petTrashHandled=checked})
+      }}/> 本次已处理猫砂盆旁的垃圾桶</label>}
+    </details>}
+    {!simple&&!compact&&<details className="sub-card"><summary>完整家务链</summary>
       <ol>{c.template.steps.map((part,n)=><li key={part.id}>{part.label} · {stageStatus[c.steps[n].status]}</li>)}</ol>
       <p>{c.template.instructions}</p>
     </details>}
