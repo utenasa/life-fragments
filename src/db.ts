@@ -27,7 +27,7 @@ export async function transact(update:(state:AppState)=>AppState,clearLegacy=fal
     current.onsuccess=()=>{
       try {
         const raw=current.result
-        const before:AppState=raw?.version===3?reconcileState(raw)
+        const before:AppState=raw?.version===4?reconcileState(raw)
           :raw!==undefined||prior.result!==undefined?restoreState(raw??prior.result):fresh()
         result=reconcileState(update(before))
         store.put(result,appKey)

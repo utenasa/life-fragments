@@ -1,4 +1,6 @@
 import { rows, baselines } from './catalog-data.ts'
+import { v3Catalog } from './catalog-v3.ts'
+export { taskAliases } from './catalog-v3.ts'
 
 export const rooms = {
   玄关: '侧边储物柜：上层杂物、中部镂空、下层鞋柜',
@@ -9,19 +11,21 @@ export const rooms = {
   厨房: '微波炉、空气炸锅、电压力锅、闲置灶台、油烟机、水槽',
   杂物间: '闲置床、衣柜、杂物',
 }
-export const robotRooms = ['玄关','客厅','主卧','厨房','阳台']
+export const robotRooms = ['客厅','玄关','主卧']
 export const bins = ['客厅 1','客厅 2','主卧','卫生间','阳台猫砂盆旁']
-export const weekly: Record<string, number> = {L01:2,F01:2,L02:1,W01:1,W02:1,W03:1,W04:1,W07:1}
-export const rolling: Record<string, number> = {P01:15,W06:14,RESET:2}
+export const weekly: Record<string, number> = {F01:2,L02:1,W02:1,W03:1,W04:1,W07:1}
+export const rolling: Record<string, number> = {P01:15,W06:14,W01:2,P12:2,L03:2}
+const legacyWeekly:Record<string,number>={L01:2,F01:2,L02:1,W01:1,W02:1,W03:1,W04:1,W07:1}
+const legacyRolling:Record<string,number>={P01:15,W06:14,RESET:2}
 export type Machine = 'washer'|'dryer'|'air'|'robot'
 export type StepTemplate = {
   id: string; label: string; depends: string[]; minutes: number; baseline?: number; durationKey?: string
   scalable: boolean; interruptible: boolean; safety: boolean; machine?: Machine; wait?: boolean
-  energy: number; decision: number; operation?: string
+  energy: number; decision: number; operation?: string; hints?:string[]; optional?:boolean; passive?:boolean; guard?:'floor-material'
 }
 export type TaskTemplate = {
   id:string; name:string; frequency:string; room:string; version:number; steps:StepTemplate[]
-  category:'daily'|'weekly'|'rolling'|'optional'; interval:number; instructions:string; resources:Machine[]
+  category:'daily'|'weekly'|'rolling'|'optional'; interval:number; instructions:string; resources:Machine[]; mode?:'conditional'; tier?:1|2|3
 }
 type Group = [number, number, number, string?]
 const groups: Record<string, Group[]> = {
@@ -65,13 +69,15 @@ function template(id:string,name:string,frequency:string,instructions:string,cus
   })
   return {id,name,frequency,room:area[id[0]]??'全屋',version:1,steps,instructions,
     resources:[...new Set(steps.flatMap(s=>s.machine?[s.machine]:[]))],
-    category:id.startsWith('D')?'daily':weekly[id]?'weekly':rolling[id]?'rolling':'optional',
-    interval:rolling[id]??(frequency.includes('每周')?7:Number(frequency.match(/每(\d+)天/)?.[1]??(frequency.includes('月')?30:0)))}
+    category:id.startsWith('D')?'daily':legacyWeekly[id]?'weekly':legacyRolling[id]?'rolling':'optional',
+    interval:legacyRolling[id]??(frequency.includes('每周')?7:Number(frequency.match(/每(\d+)天/)?.[1]??(frequency.includes('月')?30:0)))}
 }
-export const catalog = rows.map(([id,name,frequency,instructions])=>template(id,name,frequency,instructions))
+export const legacyCatalog = rows.map(([id,name,frequency,instructions])=>template(id,name,frequency,instructions))
 export const reset = {...template('RESET','散落物品与衣物归位','每2天','收走垃圾→脏衣入篮→干衣和散落物品归位'),interval:2}
 reset.steps[2].operation='floor-reset'
-catalog.find(t=>t.id==='F01')!.steps[1].operation='floor-reset'
+legacyCatalog.find(t=>t.id==='F01')!.steps[1].operation='floor-reset'
+export const catalog = v3Catalog(legacyCatalog)
 export function customTemplate(id:string,name:string,frequency:string,instructions:string) {
-  return template(id,name,frequency,instructions,true)
+  const task=template(id,name,frequency,instructions,true)
+  return {...task,version:3,steps:task.steps.map(step=>({...step,hints:[],durationKey:'v3:'+id+':'+step.id}))}
 }

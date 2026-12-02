@@ -1,6 +1,10 @@
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {cancelTimer,elapsedMs,finishTimer,pauseTimer,recordTimer,resumeTimer,sameTimerTarget,startTimer,
   type ActiveTimer,type TimerState,type TimerTarget} from './timer.ts'
+import type {AppState} from './engine.ts'
+import {startChoreLabor} from './execution.ts'
+import {endLabor,laborElapsedMs,pauseLabor,setLaborElapsed,type LaborSession} from './labor.ts'
+import type {Update} from './main.tsx'
 import './timer.css'
 
 type TimerUpdate = (change:(s:TimerState)=>void)=>void|Promise<void>
@@ -96,6 +100,84 @@ export function TimerBar({timer,drafts=[],update,onReturn,canResume}:Controls&{o
               :<TimerActions item={item} update={update} blocked={timer.status==='running'} canResume={canResume?.(item.target)}/>}
           </details>)}
         </div>
+      </details>
+    </div>
+  </aside>
+}
+
+function formatClock(ms:number){
+  const seconds=Math.floor(ms/1000)
+  return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(value=>String(value).padStart(2,'0')).join(':')
+}
+function LaborClock({session}:{session:LaborSession}) {
+  const [,setTick]=useState(0)
+  useEffect(()=>{
+    if(session.activeSince===undefined)return
+    const timer=setInterval(()=>setTick(tick=>tick+1),250)
+    return ()=>clearInterval(timer)
+  },[session.activeSince])
+  return <output role="timer" aria-label="本次实际劳动时长" className="timer-elapsed">{formatClock(laborElapsedMs(session))}</output>
+}
+
+function LaborAdjustment({session,update,onClose}:{session:LaborSession;update:Update;onClose:()=>void}){
+  const dialog=useRef<HTMLDialogElement>(null)
+  const [minutes,setMinutes]=useState(()=>String(Math.round(laborElapsedMs(session)/600)/100))
+  const value=minutes.trim()?Number(minutes):Number.NaN
+  const valid=Number.isFinite(value)&&value>=0
+  useEffect(()=>{dialog.current?.showModal()},[])
+  return <dialog ref={dialog} className="labor-adjustment" aria-label="调整本次劳动时间" onCancel={onClose}>
+    <form onSubmit={event=>{
+      event.preventDefault()
+      if(!valid)return
+      void update(s=>{if(s.labor?.id===session.id)setLaborElapsed(s,value*60000)})
+      onClose()
+    }}>
+      <h3>调整本次劳动时间</h3>
+      <label className="field">实际分钟<input type="number" min="0" step="any" inputMode="decimal" required value={minutes} onChange={event=>setMinutes(event.currentTarget.value)}/></label>
+      <div className="actions"><button type="button" onClick={onClose}>取消</button><button className="primary" disabled={!valid}>保存</button></div>
+    </form>
+  </dialog>
+}
+
+function LaborActions({session,update,compact=false}:{session:LaborSession;update:Update;compact?:boolean}){
+  const [adjust,setAdjust]=useState(false)
+  const running=session.activeSince!==undefined
+  return <>
+    <div className="timer-actions">
+      <button type="button" onClick={()=>void update(s=>{
+        if(s.labor?.id!==session.id)return
+        if(s.labor.activeSince!==undefined)pauseLabor(s)
+        else startChoreLabor(s,session.chainId)
+      })}>{running?'暂停':'继续'}</button>
+      {compact?<details className="labor-menu"><summary>更多</summary><div className="labor-menu-content">
+        <button type="button" onClick={()=>setAdjust(true)}>调整时长</button>
+        <button type="button" onClick={()=>void update(s=>{if(s.labor?.id===session.id)endLabor(s)})}>结束本次劳动</button>
+      </div></details>:<>
+        <button type="button" onClick={()=>setAdjust(true)}>调整时长</button>
+        <button type="button" onClick={()=>void update(s=>{if(s.labor?.id===session.id)endLabor(s)})}>结束本次劳动，稍后继续</button>
+      </>}
+    </div>
+    {adjust&&<LaborAdjustment session={session} update={update} onClose={()=>setAdjust(false)}/>}
+  </>
+}
+
+export function LaborControls({session,update,compact=false}:{session:LaborSession;update:Update;compact?:boolean}){
+  return <div className="labor-controls">
+    <LaborClock session={session}/>
+    <LaborActions key={session.id} session={session} update={update} compact={compact}/>
+  </div>
+}
+
+export function LaborBar({s,update,onReturn}:{s:AppState;update:Update;onReturn:(chainId:string)=>void}){
+  const session=s.labor
+  if(!session)return null
+  return <aside aria-label="当前家务计时" className="active-timer-bar">
+    <div className="timer-bar-line">
+      <span className="timer-name" title={session.title}>{session.title}</span>
+      <LaborClock session={session}/>
+      <button type="button" onClick={()=>onReturn(session.chainId)}>返回任务</button>
+      <details className="timer-menu"><summary>{session.activeSince===undefined?'已暂停':'计时中'}</summary>
+        <div className="timer-popover"><LaborActions key={session.id} session={session} update={update}/></div>
       </details>
     </div>
   </aside>

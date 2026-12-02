@@ -1,9 +1,16 @@
 import {useState,type FormEvent,type ReactNode} from 'react'
 import {customTemplate,robotRooms,rooms,type Machine,type TaskTemplate} from './catalog.ts'
-import {chainDuration,durationInfo,enabled,frequency,open,previewChain,refreshUnstartedRobot,reportUrgent,type AppState,type ChainInstance} from './engine.ts'
+import {chainDuration,durationInfo,enabled,frequency,open,previewChain,refreshUnstartedRobot,reportUrgent,resetTask,saveTask,type AppState,type ChainInstance} from './engine.ts'
 import {formatMinutes,localTime,stageStatus} from './stage.tsx'
 import type {Update} from './main.tsx'
 import type {TimerRecord} from './timer.ts'
+import {TaskEditor} from './task-editor.tsx'
+import {Sheet} from './navigation.tsx'
+import type {LaborRecord} from './labor.ts'
+import {laborDuration,laborMilliseconds} from './labor-history.ts'
+import {taskAliases} from './catalog-v3.ts'
+
+export const singleAreaTaskIds=new Set(['F02','F03','M07','M08','M09','M10','M11'])
 
 const machines:Record<Machine,string>={washer:'洗衣机',dryer:'烘干机',air:'自然晾干',robot:'扫拖机器人'}
 export function TaskList({items,onSelect}:{items:TaskTemplate[];onSelect:(task:TaskTemplate)=>void}){
@@ -11,42 +18,89 @@ export function TaskList({items,onSelect}:{items:TaskTemplate[];onSelect:(task:T
     <span>{t.name}</span><small>{t.room}</small>
   </button>)}</div>
 }
-export function HistoryList({chains,timings=[]}:{chains:ChainInstance[];timings?:TimerRecord[]}){
-  return <div className="list">{chains.map(c=><details key={c.id}><summary>
-    {c.template.name}<small>{localTime(c.done??c.created)} · {c.extra?'额外执行 · ':''}{c.skipped?'无需处理':c.cancelled?'已退出':'完成'}</small>
-  </summary>
-    {c.batches?.map(batch=><p key={batch.rooms.join('、')}>已扫拖 {batch.rooms.join('、')} · 实际 {formatMinutes(batch.steps.reduce((sum,step)=>sum+step.ms,0)/60000)}</p>)}
-    {timings.filter(item=>item.target.chainId===c.id).map(item=><div className="spread target" key={item.id}>
-      <span>{item.target.title}</span><small>实测 {formatMinutes(item.minutes)}</small>
-    </div>)}
-    {c.steps.map((step,i)=>step.status==='completed'&&!c.template.steps[i].wait&&
-      <div className="spread target" key={c.template.steps[i].id}><span>{c.template.steps[i].label}</span><small>{step.sample!==undefined?formatMinutes(step.sample):'未记录耗时'}</small></div>)}
-  </details>)}</div>
+export function HistoryList({chains,timings=[],labor=[]}:{chains:ChainInstance[];timings?:TimerRecord[];labor?:LaborRecord[]}){
+  return <div className="list">{chains.map(c=>{
+    const chainLabor=labor.filter(item=>item.chainId===c.id)
+    const totalBatchMs=(batch:{steps:{ms:number}[]})=>batch.steps.reduce((sum,step)=>sum+step.ms,0)
+    return <details key={c.id}><summary>
+      {c.template.name}<small>{localTime(c.done??c.skippedAt??c.created)} · {c.extra?'额外执行 · ':''}{c.skipped?'无需处理':c.cancelled?'已退出':'完成'}</small>
+    </summary>
+      {c.batches?.map(batch=>{const ms=totalBatchMs(batch);return <p key={batch.rooms.join('、')}>已扫拖 {batch.rooms.join('、')}{ms>0?' · 实际 '+formatMinutes(ms/60000):''}</p>})}
+      {chainLabor.map(record=><div className="spread target" key={record.id}>
+        <span>{record.stageIds.length?record.stageIds.map(id=>c.template.steps.find(step=>step.id===id)?.label).filter(Boolean).join('、')||record.title:record.title}</span>
+        <small>{laborDuration(laborMilliseconds(record))}</small>
+      </div>)}
+      {timings.filter(item=>item.target.chainId===c.id).map(item=><div className="spread target" key={item.id}>
+        <span>{item.target.title}</span><small>实测 {formatMinutes(item.minutes)}</small>
+      </div>)}
+      {!chainLabor.length&&c.steps.map((step,i)=>step.status==='completed'&&!c.template.steps[i].wait&&
+        <div className="spread target" key={c.template.steps[i].id}><span>{c.template.steps[i].label}</span><small>{step.sample!==undefined?formatMinutes(step.sample):'未记录耗时'}</small></div>)}
+    </details>})}</div>
 }
 export function taskHistory(s:AppState,filter:(chain:ChainInstance)=>boolean=()=>true){
   return s.chains.filter(c=>!open(c)&&(c.done!==undefined||c.skipped||c.cancelled&&c.startedAt)&&filter(c)).slice().reverse()
 }
-export function TaskDetail({s,t,chain,scope,update,onStart,onBack,extraAvailable,startAllowed,onExtra,stage,wholeTimer}:{
+export function TaskDetail({s,t,chain,scope,update,onStart,onBack,extraAvailable,startAllowed,onExtra,stage,onContinue,onScope}:{
   s:AppState;t:TaskTemplate;chain?:ChainInstance;scope?:string;update:Update;onStart:()=>void;onBack:()=>void;
-  extraAvailable:boolean;startAllowed:boolean;onExtra:()=>void;stage?:ReactNode;wholeTimer?:ReactNode;
+  extraAvailable:boolean;startAllowed:boolean;onExtra:()=>void;stage?:ReactNode;onContinue:()=>void;onScope:(room:string|undefined)=>void;
 }){
-  const model=chain??previewChain(s,t,scope??t.room)
-  const usage=taskHistory(s,c=>c.template.id===t.id)
-  const recent=s.events.findLast(e=>e.template===t.id)
+  const [editing,setEditing]=useState(false)
+  const draft=previewChain(s,t,scope??t.room)
+  const model=chain??draft
+  const sameTask=(id:string|undefined)=>!!id&&(id===t.id||taskAliases[id]===t.id)
+  const usage=taskHistory(s,c=>sameTask(c.template.id))
+  const labor=s.laborRecords.filter(item=>sameTask(item.templateId)).slice().reverse()
+  const recent=s.events.findLast(e=>sameTask(e.template))
   const resources=[...new Set([...t.resources,...(t.id==='L01' ? ['air' as const] : [])])]
+  const needsArea=!chain&&singleAreaTaskIds.has(t.id)&&t.room==='全屋'
+  const validArea=!needsArea||!!scope&&s.settings.rooms[scope]?.active
   const taskOn=!s.settings.disabled.includes(t.id)
-  const timerInScope=chain&&s.timer?.target.chainId===chain.id
+  const timerInScope=chain&&(s.timer?.target.chainId===chain.id||s.labor?.chainId===chain.id)
   return <>
     <button onClick={onBack}>返回</button>
-    <div className="task-heading"><h1>{t.name}</h1><p>{scope??t.room}{chain?.extra?' · 额外执行':''}</p></div>
+    <div className="task-heading">
+      <div className="spread"><h1>{t.name}</h1><button onClick={()=>setEditing(true)}>编辑</button></div>
+      <p>{scope??chain?.scope??t.room}{chain?.extra?' · 额外执行':''}</p>
+    </div>
+    {editing&&<TaskEditor task={{...t,interval:frequency(s,t)}} isOverridden={Object.hasOwn(s.settings.overrides,t.id)}
+      locked={t.steps.some((step,i)=>!step.wait&&s.durationLocks[durationInfo(s,draft,i).durationKey])}
+      baselineAt={i=>durationInfo(s,draft,i).minutes} onClose={()=>setEditing(false)}
+      onSave={async (edited,lock,inputs)=>{
+        let saved=false
+        await update(state=>{
+          saveTask(state,edited)
+          const preview=previewChain(state,edited)
+          edited.steps.forEach((step,i)=>{
+            if(step.wait)return
+            const {durationKey:key}=durationInfo(state,preview,i)
+            if(lock){
+              state.durations[key]=inputs[step.id].minutes
+              state.durationLocks[key]=true
+            }else{
+              delete state.durationLocks[key]
+              if(inputs[step.id].changed)delete state.durations[key]
+            }
+          })
+          saved=true
+        })
+        return saved
+      }}
+      onReset={async ()=>{
+        let reset=false
+        await update(state=>{resetTask(state,t.id);reset=true})
+        return reset
+      }}/>}
     <section className="panel">
-      <div className="spread"><strong>预计动手 {formatMinutes(chainDuration(s,model))}</strong>{wholeTimer}</div>
+      <div className="spread"><strong>预计动手 {formatMinutes(chainDuration(s,model))}</strong></div>
       {chain&&<p>剩余动手 {formatMinutes(chainDuration(s,model,true))}</p>}
       <p>最近完成 {recent?localTime(recent.at):'暂无记录'}</p>
-      {!chain&&enabled(s,t)&&startAllowed&&<div className="actions"><button className="primary" onClick={onStart}>开始家务</button></div>}
-      {chain&&stage&&<div className="actions">
-        {chain.startedAt?<button onClick={()=>document.getElementById('current-task-stage')?.scrollIntoView({block:'start'})}>继续家务</button>:
-          <button onClick={onStart}>开始家务</button>}
+      {needsArea&&<label className="field">本次执行区域<select value={scope??''} onChange={e=>onScope(e.currentTarget.value||undefined)}>
+        <option value="">选择一个区域</option>{Object.keys(rooms).filter(r=>s.settings.rooms[r].active).map(r=><option key={r}>{r}</option>)}
+      </select></label>}
+      {!chain&&enabled(s,t)&&startAllowed&&<div className="actions"><button className="primary" disabled={!validArea} onClick={onStart}>开始家务</button></div>}
+      {chain&&!stage&&<div className="actions">
+        {chain.startedAt?<button className="primary" onClick={onContinue}>继续家务</button>:
+          <button className="primary" onClick={onStart}>开始家务</button>}
       </div>}
       {!chain&&enabled(s,t)&&extraAvailable&&<div className="actions"><button onClick={onExtra}>额外做一次</button></div>}
       {!chain&&enabled(s,t)&&!startAllowed&&!extraAvailable&&<p>当前周期已处理。</p>}
@@ -91,7 +145,7 @@ export function TaskDetail({s,t,chain,scope,update,onStart,onBack,extraAvailable
         }}/></label>)}
       {t.id==='F01'&&<><h3>机器人可达范围</h3>
         <p className="muted">进行中的清扫轮次保留原范围。新轮次使用这里的范围。</p>
-        {[...robotRooms,'卫生间','杂物间'].map(r=><label className="check" key={r}><input type="checkbox" checked={s.settings.robot.includes(r)} onChange={event=>{
+        {robotRooms.map(r=><label className="check" key={r}><input type="checkbox" checked={s.settings.robot.includes(r)} onChange={event=>{
           const checked=event.currentTarget.checked
           void update(state=>{
             const before=state.settings.robot.includes(r)
@@ -101,28 +155,34 @@ export function TaskDetail({s,t,chain,scope,update,onStart,onBack,extraAvailable
           })
         }}/>{r}</label>)}</>}
     </details>}
-    <section className="section"><h2>相关历史</h2>{usage.length?<HistoryList chains={usage} timings={s.timerRecords}/>:<p>暂无记录。</p>}</section>
+    {!!labor.length&&<details className="panel"><summary>历次主动劳动</summary>{labor.map(record=>
+      <div className="spread target" key={record.id}>
+        <span>{localTime(record.startedAt)} · {record.completed?'完整完成':'本次劳动'}</span><small>{laborDuration(laborMilliseconds(record))}</small>
+      </div>)}</details>}
+    <section className="section"><h2>相关历史</h2>{usage.length?<HistoryList chains={usage} timings={s.timerRecords} labor={s.laborRecords}/>:<p>暂无记录。</p>}</section>
   </>
 }
 
 export function CustomTaskForm({onCreate,onCancel}:{onCreate:(task:TaskTemplate)=>Promise<boolean>;onCancel:()=>void}){
   const [saving,setSaving]=useState(false)
+  const [error,setError]=useState('')
   async function submit(event:FormEvent<HTMLFormElement>){
     event.preventDefault()
     const data=new FormData(event.currentTarget)
     const name=String(data.get('name')).trim()
     const steps=String(data.get('steps')).split(/\r?\n/).map(step=>step.trim()).filter(Boolean)
-    if(!name||!steps.length)return
+    if(!name||!steps.length){setError('请填写有效的家务名称和至少一个阶段。');return}
+    setError('')
     const result=customTemplate('X'+crypto.randomUUID(),name,'按需',steps.join('→'))
     result.room=String(data.get('room'))
     setSaving(true)
     try{await onCreate(result)}finally{setSaving(false)}
   }
-  return <form className="panel custom-form" onSubmit={event=>void submit(event)}>
-    <h3>自定义家务</h3>
+  return <Sheet title="自定义家务" onClose={onCancel}><form className="custom-form" onSubmit={event=>void submit(event)}>
     <label className="field">名称<input name="name" required maxLength={60}/></label>
     <label className="field">房间<select name="room">{Object.keys(rooms).map(r=><option key={r}>{r}</option>)}</select></label>
     <label className="field">阶段，每行一步<textarea name="steps" rows={4} required maxLength={500}/></label>
+    {error&&<p className="notice" role="alert">{error}</p>}
     <div className="actions"><button className="primary" disabled={saving}>添加家务</button><button type="button" onClick={onCancel}>取消</button></div>
-  </form>
+  </form></Sheet>
 }
